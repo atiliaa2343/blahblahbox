@@ -8,10 +8,11 @@ import { Button } from "@/components/ui/button"
 import { TalkIcon, ListenIcon, ChatIcon, BoxLogo } from "@/components/icons"
 import { generateUsername } from "@/lib/username-generator" 
 import { io, type Socket } from "socket.io-client"
+import type { ServerToClientEvents, ClientToServerEvents, UserRole } from "@/types/chat"
 export default function Home() {
   const router = useRouter()
   const [onlineCount, setOnlineCount] = useState(0)
-  const socketRef = useRef<any>(null)
+  const socketRef = useRef<Socket<ServerToClientEvents, ClientToServerEvents> | null>(null)
   const [selectedRole, setSelectedRole] = useState<string | null>(null)
   const [isBoxOpen, setIsBoxOpen] = useState(false) 
    
@@ -29,26 +30,45 @@ useEffect(() => {
   }
 }, [router])
 */
-
   const handleRoleSelect = (role: string) => {
     setSelectedRole(role)
   }
 
   useEffect(() => {
-    import('socket.io-client').then((io) => {
-      socketRef.current = io.connect('/api/socket', {
-        path: '/api/socket'
+    if (selectedRole) {
+      const socket = io("/", {
+        path: "/api/socket"
+      })
+      socketRef.current = socket
+      
+      socket.on("connect", () => {
+        console.log("Connected to socket server")
+        socket.emit("join", {
+          username: generateUsername(),
+          role: selectedRole
+        })
+        // Request initial user count
+        socket.emit("getUserCount")
       })
 
-      socketRef.current?.on('online-count', (count: number) => {
+      socket.on("disconnect", () => {
+        console.log("Disconnected from socket server")
+      })
+
+      socket.on("userCount", (count) => {
         setOnlineCount(count)
       })
 
+      socket.on("matched", (data) => {
+        console.log("Matched with:", data)
+        router.push(`/chat?role=${selectedRole}&username=${socketRef.current?.id}`)
+      })
+
       return () => {
-        socketRef.current?.disconnect()
+        socket.disconnect()
       }
-    })
-  }, [])
+    }
+  }, [selectedRole, router])
 
   const handleFindMatch = async () => {
     if (!selectedRole) return
@@ -184,7 +204,7 @@ useEffect(() => {
           <div className="flex items-center justify-center gap-2">
             <div className="w-2 h-2 rounded-full bg-primary" /> 
             
-            <p className="text-gray-500 text-sm"> {onlineCount === 1 ? "Person" : `${onlineCount} People`} Online</p>
+            <p className="text-gray-500 text-sm"> {onlineCount === 1 ? `${onlineCount}  Person` : `${onlineCount} People`} Online</p>
           </div>
         </motion.div> 
       </div>
