@@ -43,6 +43,12 @@ export async function GET(req: NextApiRequest) {
         }
       })
 
+      socket.on("getUserCount", () => {
+        if (io) {
+          io.emit("userCount", waitingUsers.length)
+        }
+      })
+
       socket.on("findMatch", (role) => {
         console.log("Finding match for role:", role)
         

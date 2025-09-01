@@ -33,6 +33,7 @@ export type ClientToServerEvents = {
   findMatch: (role: UserRole) => void
   message: (content: string) => void
   leave: () => void
+  getUserCount: () => void
   // Call events
   initiateCall: () => void
   acceptCall: () => void
