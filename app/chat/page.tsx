@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { motion, AnimatePresence } from "framer-motion"
 import { Send, ChevronDown } from "lucide-react"
 import { io, type Socket } from "socket.io-client"
+import SimplePeer from "simple-peer"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -33,7 +34,10 @@ export default function ChatPage() {
   const [onlineCount, setOnlineCount] = useState(1)
   const [callStatus, setCallStatus] = useState<CallStatus>("idle")
   const [isCallInitiator, setIsCallInitiator] = useState(false)
-  const socketRef = useRef<Socket<ServerToClientEvents, ClientToServerEvents> |null>(null)
+  const [pendingSignal, setPendingSignal] = useState<string | null>(null)
+  const socketRef = useRef<Socket<ServerToClientEvents, ClientToServerEvents> | null>(null)
+  const peerRef = useRef<SimplePeer.Instance | null>(null)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const handleLogoClick = () => {
@@ -103,10 +107,30 @@ export default function ChatPage() {
     socket.on("callEnded", () => {
       setCallStatus("idle")
       setIsCallInitiator(false)
+      if (peerRef.current) {
+        peerRef.current.destroy()
+        peerRef.current = null
+      }
+      if (audioRef.current) {
+        audioRef.current.srcObject = null
+      }
     })
 
+    socket.on("signal", (data: string) => {
+      if (peerRef.current) {
+        peerRef.current.signal(JSON.parse(data))
+      } else {
+        setPendingSignal(data)
+      }
+    })
+
+    // Clean up peer connection on unmount
     return () => {
       socket.disconnect()
+      if (peerRef.current) {
+        peerRef.current.destroy()
+        peerRef.current = null
+      }
     }
   }, [])
 
@@ -133,6 +157,38 @@ export default function ChatPage() {
       socketRef.current.emit("initiateCall")
       setCallStatus("calling")
       setIsCallInitiator(true)
+      // Request user media for voice
+      navigator.mediaDevices.getUserMedia({ audio: true })
+        .then(stream => {
+          // Initialize peer as initiator
+          peerRef.current = new SimplePeer({
+            initiator: true,
+            trickle: false,
+            stream: stream
+          })
+
+          peerRef.current.on("signal", (data: SimplePeer.SignalData) => {
+            socketRef.current?.emit("signal", JSON.stringify(data))
+          })
+
+          peerRef.current.on("stream", (remoteStream: MediaStream) => {
+            if (audioRef.current) {
+              audioRef.current.srcObject = remoteStream
+              audioRef.current.play().catch(err => console.error("Audio play error:", err))
+            }
+          })
+
+          peerRef.current.on("error", (err: Error) => {
+            console.error("Peer connection error:", err)
+            setCallStatus("idle")
+            setIsCallInitiator(false)
+          })
+        })
+        .catch(err => {
+          console.error("Media access error:", err)
+          setCallStatus("idle")
+          setIsCallInitiator(false)
+        })
     }
   }
 
@@ -140,6 +196,43 @@ export default function ChatPage() {
     if (socketRef.current) {
       socketRef.current.emit("acceptCall")
       setCallStatus("connected")
+      // Request user media for voice
+      navigator.mediaDevices.getUserMedia({ audio: true })
+        .then(stream => {
+          // Initialize peer as non-initiator
+          peerRef.current = new SimplePeer({
+            initiator: false,
+            trickle: false,
+            stream: stream
+          })
+
+          peerRef.current.on("signal", (data: SimplePeer.SignalData) => {
+            socketRef.current?.emit("signal", JSON.stringify(data))
+          })
+
+          peerRef.current.on("stream", (remoteStream: MediaStream) => {
+            if (audioRef.current) {
+              audioRef.current.srcObject = remoteStream
+              audioRef.current.play().catch(err => console.error("Audio play error:", err))
+            }
+          })
+
+          peerRef.current.on("error", (err: Error) => {
+            console.error("Peer connection error:", err)
+            setCallStatus("idle")
+            setIsCallInitiator(false)
+          })
+
+          // If we have received a signal already, apply it
+          if (pendingSignal) {
+            peerRef.current.signal(JSON.parse(pendingSignal))
+            setPendingSignal(null)
+          }
+        })
+        .catch(err => {
+          console.error("Media access error:", err)
+          setCallStatus("idle")
+        })
     }
   }
 
@@ -155,6 +248,13 @@ export default function ChatPage() {
       socketRef.current.emit("endCall")
       setCallStatus("idle")
       setIsCallInitiator(false)
+      if (peerRef.current) {
+        peerRef.current.destroy()
+        peerRef.current = null
+      }
+      if (audioRef.current) {
+        audioRef.current.srcObject = null
+      }
     }
   }
 
@@ -391,6 +491,8 @@ export default function ChatPage() {
           {callStatus === "ringing" && (
             <CallDialog callerName={matchUsername} onAccept={handleAcceptCall} onDecline={handleDeclineCall} />
           )}
+          {/* Audio element for remote stream */}
+          <audio ref={audioRef} autoPlay style={{ display: 'none' }} />
         </div> 
         
       </div>  

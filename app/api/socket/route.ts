@@ -101,6 +101,12 @@ export async function GET(req: NextApiRequest) {
         socket.broadcast.emit("callEnded")
       })
 
+      socket.on("signal", (data) => {
+        console.log("Signal data received for WebRTC")
+        // Relay signaling data to the matched user
+        socket.broadcast.emit("signal", data)
+      })
+
       socket.on("disconnect", () => {
         console.log("Client disconnected")
         // Remove user from waiting list
@@ -120,4 +126,3 @@ export async function GET(req: NextApiRequest) {
     },
   })
 }
-

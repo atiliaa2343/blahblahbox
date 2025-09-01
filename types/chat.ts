@@ -26,6 +26,7 @@ export type ServerToClientEvents = {
   callAccepted: () => void
   callDeclined: () => void
   callEnded: () => void
+  signal: (data: string) => void
 }
 
 export type ClientToServerEvents = {
@@ -41,5 +42,5 @@ export type ClientToServerEvents = {
   endCall: () => void
   shuffle: () => void 
   rolechange: (role: UserRole) => void
+  signal: (data: string) => void
 }
-
